@@ -919,7 +919,7 @@ let ACTD={};try{if(!db)ACTD=JSON.parse(localStorage.getItem("fp_act")||"{}")}cat
 const aSave=(id,o)=>{ACTD[id]=o;if(db)return db.collection("act").doc(id).set(o);try{localStorage.setItem("fp_act",JSON.stringify(ACTD))}catch(e){}return Promise.resolve()};
 const aDel=id=>{delete ACTD[id];if(db)return db.collection("act").doc(id).delete();try{localStorage.setItem("fp_act",JSON.stringify(ACTD))}catch(e){}return Promise.resolve()};
 const A_W={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
-const A_INT=/\bqc\b|arranging|internally\s*tt|internal\s*tickets?/i,A_CUT=/cable\s*(?:\w+\s+){0,2}(?:cut|cuts|damage|damaged|was\s*cut)|cut\s*cable|cable\s*cutting/i;
+const A_INT=/\bqc\b|arranging|internally\s*tt|internal\s*tickets?/i,A_CUT=/cable\s*(?:\w+\s+){0,2}(?:cut|cuts|damage|damaged|was\s*cut|stolen|theft)|cut\s*cable|cable\s*cutting/i;
 function aJoints(s){let nj=0,oj=0;const re=/(?:\b(\d{1,4}|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:x\s*)?)?\b(new|old|existing)?\s*joints?\b/gi;let m;
 while((m=re.exec(s))){let k=m[2]?m[2].toLowerCase():"",n=m[1]?(A_W[m[1].toLowerCase()]||+m[1]):(k?1:0);if(!n||n>=50)continue;
 if(!k){const a=Math.max(s.lastIndexOf(".",m.index),s.lastIndexOf(",",m.index),s.lastIndexOf(";",m.index),s.lastIndexOf("\n",m.index))+1;let b=s.slice(m.index).search(/[.;,\n]/);b=b<0?s.length:m.index+b;k=/\bnew\b/i.test(s.slice(a,b))?"new":"old"}
@@ -940,9 +940,9 @@ const idStart=IDL.test(l.replace(/^[^\p{L}\p{N}⃣\u{1F194}]*/u,""))||IDL.test(s
 if(isKey(l)||(idStart&&(!cur||seen))||(ttStart&&(!cur||seen))){cur={lines:(carry?[carry]:[]).concat([l])};carry="";blocks.push(cur);seen=false;return}
 if(cur){cur.lines.push(l);if(CONT.test(s))seen=true}});
 const evs=[],COORD=/(?<![\d.])(?:2\d|3\d)\.\d+\s*[,\s]\s*(?:6\d|7\d)\.\d+|\d+\s*°\s*\d+/,
-LAB=/^(issue|problem|fault|reason|cause|rca|remarks?|solution|action(?:\s*taken)?|resolution|resolved|working\s*coordinat\w*|coordinat\w*|location|area|site|place|gps|📍)\s*[:\-–=]?\s*(.*)$/i,
+LAB=/^(issue|problem|fault|reason|cause|rca|remarks?|solution|action(?:\s*taken)?|resolution|resolved|working\s*coordinat\w*|working|work\s*done|coordinat\w*|location|area|site|place|gps|📍)\s*[:\-–=]?\s*(.*)$/i,
 SKIP=/^(?:ring\b|down\s*time|up\s*time|ftth\W*$|fttx\W*$|\W*$)/i;
-const idSplit=v=>v.split(/[,;&+\n]|\s+and\s+|\s\/\s/i).map(x=>x.replace(/^[\s:#\-–.]+|[\s)\].,:;]+$/g,"").replace(/^\(/,"").trim()).filter(x=>x&&/[A-Za-z0-9]/.test(x));
+const idSplit=v=>v.replace(/([A-Za-z_\-]*[A-Za-z]\d+)\s*&\s*(\d+)\b/g,(m,a,b)=>a+","+a.replace(/\d+$/,"")+b).split(/[,;&+\n]|\s+and\s+|\s\/\s/i).map(x=>x.replace(/^[\s:#\-–.]+|[\s)\].,:;]+$/g,"").replace(/^\(/,"").trim()).filter(x=>x&&/[A-Za-z0-9]/.test(x));
 blocks.forEach(b=>{const L=b.lines;if(!L.some(l=>ANY.test(l)||isKey(l)))return;
 const f={pre:[],issue:[],sol:[],co:[],loc:[]},names=[],tts=[];let fld="pre";
 L.forEach((l0,ix)=>{let l=ST(l0);
@@ -951,11 +951,12 @@ if(isKey(l0)){let r=l0.replace(/^[^\p{L}\p{N}⃣]*/u,"").replace(/^\d{1,2}\s*️
  if(!LAB.test(l)&&!TTL.test(l)&&!/^internally/i.test(l)&&!COORD.test(l)&&!SKIP.test(l)&&ix===0&&l.length<60&&/[A-Za-z0-9]/.test(l)){names.push(...idSplit(l));return}}
 if(fld==="pre"||!seenLab(l)){const mi=l0.match(/^[^\p{L}\p{N}]*?(?:🆔|\bid\b)\s*[:\-–#]?\s*(.*)$/iu)||l.match(/^id\b\s*[:\-–#]?\s*(.*)$/i);if(mi&&mi[1]){names.push(...idSplit(mi[1]));return}
  const mt=l.match(/^(?:tts?|tickets?)\s*(?:no\.?|number|num|#)?\s*[:#\-–]?\s*(.*)$/i);if(mt&&mt[1]){tts.push(...idSplit(mt[1]));return}}
-const m=l.match(LAB);if(m){const k=m[1].toLowerCase();fld=/^(issue|problem|fault|reason|cause|rca|remark)/.test(k)?"issue":/^(solution|action|resolution|resolved)/.test(k)?"sol":/^(location|area|site|place)/.test(k)?"loc":"co";
+const m=l.match(LAB);if(m){const k=m[1].toLowerCase();fld=/^(issue|problem|fault|reason|cause|rca|remark)/.test(k)?"issue":/^(solution|action|resolution|resolved|working|work)/.test(k)?"sol":/^(location|area|site|place)/.test(k)?"loc":"co";
  if(m[2]){if(fld==="co"&&!COORD.test(m[2]))f.loc.push(m[2]);else f[fld].push(m[2])}return}
 if(SKIP.test(l))return;
-if(fld==="co"){if(COORD.test(l))f.co.push(l);else if(!/^\d\s*[.)]\s*\d{3,}\s*joint/i.test(l))f.loc.push(l);return}
+if(fld==="co"){if(COORD.test(l))f.co.push(l);else if(!/^\d\s*[.)]\s*\d{3,}\s*joint/i.test(l)&&!/^(?:new|old)?\s*joints?\W*$/i.test(l))f.loc.push(l);return}
 if(COORD.test(l)&&fld!=="co"&&fld!=="pre"){f.co.push(l);return}
+if(fld==="pre"){if(/^[A-Za-z0-9&\-_]{5,}$/.test(l)&&/[A-Za-z]/.test(l)&&(/lhr/i.test(l)||/\d/.test(l))&&!/^\d+$/.test(l)){names.push(...idSplit(l));return}if(/^\d{6,}$/.test(l)){tts.push(l);return}}
 f[fld].push(l)});
 function seenLab(l){return CONT.test(l)}
 let ids=names.length?names:tts;
@@ -963,7 +964,7 @@ if(!ids.length){const nums=L.filter(l=>!COORD.test(l)).join(" ").match(/(?<![\w.
 ids=[...new Set(ids)];const pre=f.pre.join(" "),txt=[pre,f.issue.join(" "),f.sol.join(" "),L.join(" ")].join(" "),
 solT=f.sol.length?f.sol.join(". "):f.issue.concat(f.pre.filter(x=>!/^(?:🆔|id|tt)/i.test(ST(x)))).join(". ");
 const type=A_INT.test(txt)?"internal":A_CUT.test(txt)?"cut":"other",j=aJoints(solT);
-const loc=f.loc.join("; ");
+const loc=f.loc.join("; ");if(!f.issue.length&&!f.sol.length&&f.pre.length)f.issue.push(f.pre.filter(x=>!/^(?:🆔|id\b|tt)/i.test(ST(x))).join(". "));
 evs.push({type,tk:ids,nj:j.nj,oj:j.oj,issue:(f.issue.join(" ")+(loc?" (Location: "+loc+")":"")).trim().slice(0,300),sol:f.sol.join(" ").slice(0,300),co:f.co.map(x=>x.replace(/^[^\d]*(?=\d)/,m=>/°/.test(m)?m:"")).join("; ").slice(0,250)})});
 return{date:aDate(raw),evs}}
 function aSum(evs){const r={tt:0,nj:0,oj:0,oth:0,int:0,cut:0,ev:0};evs.forEach(e=>{const n=e.tk.length;r.nj+=+e.nj||0;r.oj+=+e.oj||0;
