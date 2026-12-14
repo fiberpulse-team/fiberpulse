@@ -919,28 +919,52 @@ let ACTD={};try{if(!db)ACTD=JSON.parse(localStorage.getItem("fp_act")||"{}")}cat
 const aSave=(id,o)=>{ACTD[id]=o;if(db)return db.collection("act").doc(id).set(o);try{localStorage.setItem("fp_act",JSON.stringify(ACTD))}catch(e){}return Promise.resolve()};
 const aDel=id=>{delete ACTD[id];if(db)return db.collection("act").doc(id).delete();try{localStorage.setItem("fp_act",JSON.stringify(ACTD))}catch(e){}return Promise.resolve()};
 const A_W={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10};
-const A_INT=/\bqc\b|arranging|internally\s*tt|internal\s*tickets?/i,A_CUT=/cable\s*(?:cut|cuts|damage|damaged|was\s*cut)|cut\s*cable|cable\s*cutting/i;
+const A_INT=/\bqc\b|arranging|internally\s*tt|internal\s*tickets?/i,A_CUT=/cable\s*(?:\w+\s+){0,2}(?:cut|cuts|damage|damaged|was\s*cut)|cut\s*cable|cable\s*cutting/i;
 function aJoints(s){let nj=0,oj=0;const re=/(?:\b(\d{1,4}|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:x\s*)?)?\b(new|old|existing)?\s*joints?\b/gi;let m;
 while((m=re.exec(s))){let k=m[2]?m[2].toLowerCase():"",n=m[1]?(A_W[m[1].toLowerCase()]||+m[1]):(k?1:0);if(!n||n>=50)continue;
 if(!k){const a=Math.max(s.lastIndexOf(".",m.index),s.lastIndexOf(",",m.index),s.lastIndexOf(";",m.index),s.lastIndexOf("\n",m.index))+1;let b=s.slice(m.index).search(/[.;,\n]/);b=b<0?s.length:m.index+b;k=/\bnew\b/i.test(s.slice(a,b))?"new":"old"}
 if(k==="new")nj+=n;else oj+=n}return{nj,oj}}
 function aDate(t){let m=t.match(/(\d{1,2})\s*[\/\-.]\s*(\d{1,2})\s*[\/\-.]\s*(\d{4}|\d{2})\b/);if(m){let y=+m[3];if(y<100)y+=2000;const d=+m[1],mo=+m[2];if(mo>=1&&mo<=12&&d>=1&&d<=31)return y+"-"+String(mo).padStart(2,"0")+"-"+String(d).padStart(2,"0")}
 m=t.match(/\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?\s+(\d{4})/i);if(m){const mo="janfebmaraprmayjunjulaugsepoctnovdec".indexOf(m[2].toLowerCase())/3+1;return m[3]+"-"+String(mo).padStart(2,"0")+"-"+String(+m[1]).padStart(2,"0")}return""}
-function aParse(raw){const lines=raw.replace(/[*_~`]/g,"").split(/\r?\n/).map(x=>x.trim()),blocks=[];let cur=null,seen=false;
-const KEY=/^(?:\d{1,2}\s*️?⃣|event\s*#?\s*\d+)/i,NUMID=/^\d{1,2}\s*[.)]\s*\S/,IDL=/^(?:🆔|id\b|tt\b|tts\b|tickets?\b)/i,CONT=/issue|problem|fault|solution|action|resolution|coordinate|working|location|📍/i,ANY=/🆔|\bid\b|ticket|\btt\b|issue|problem|solution|fault|cable|joint/i;
-lines.forEach(l=>{if(!l)return;const idHere=/🆔|\bid\b|ticket|\btt\b/i.test(l);
-if(KEY.test(l)||(NUMID.test(l)&&idHere)||(IDL.test(l)&&(!cur||seen))){cur={lines:[l]};blocks.push(cur);seen=false;return}
-if(cur){cur.lines.push(l);if(CONT.test(l))seen=true}});
-const evs=[];blocks.forEach(b=>{const L=b.lines;if(!L.some(l=>ANY.test(l)))return;
-const f={pre:[],issue:[],sol:[],co:[]},LAB=/^(?:[-•▪▫●]\s*)?(issue|problem|fault|solution|action(?:\s*taken)?|resolution|working\s*coordinates?|coordinates?|location|📍)\s*[:\-–=]?\s*(.*)$/i;let fld="pre";
-const COORD=/\d{1,2}\.\d{3,}\s*[,\s]\s*\d{2,3}\.\d{3,}|\d+\s*°\s*\d+/;
-L.forEach(l=>{const m=l.match(LAB);if(m){const k=m[1].toLowerCase();fld=/^(issue|problem|fault)/.test(k)?"issue":/^(solution|action|resolution)/.test(k)?"sol":"co";if(m[2])f[fld].push(m[2]);return}
-if(COORD.test(l)&&fld!=="co"){f.co.push(l);return}f[fld].push(l)});
-const pre=f.pre.join(" ");let ids=(pre.match(/(?<![\d.])\d{4,}(?![\d.])/g)||[]);
-if(!ids.length)ids=(L.filter(l=>!COORD.test(l)).join(" ").match(/(?<![\d.])\d{6,}(?![\d.])/g)||[]);
-ids=[...new Set(ids)];const txt=[pre,f.issue.join(" "),f.sol.join(" ")].join(" "),solT=f.sol.length?f.sol.join(". "):f.issue.concat(f.pre.filter(x=>!IDL.test(x))).join(". ");
+function aParse(raw){
+const clean=x=>x.replace(/[*_~`]/g,"").replace(/^[^\p{L}\p{N}⃣]+/u,m=>/⃣/.test(m)?m:"").trim();
+const lines=raw.replace(/[*_~`]/g,"").split(/\r?\n/).map(x=>x.trim()),blocks=[];let cur=null,seen=false,carry="";
+const ST=l=>l.replace(/^[^\p{L}\p{N}]*(?=\p{L}|\p{N})/u,""),KC=/^\d{1,2}\s*️?⃣/;
+const isKey=l=>KC.test(l.replace(/^[^\p{L}\p{N}⃣]*/u,""))||/^event\s*#?\s*\d+/i.test(ST(l)),
+IDL=/^(?:🆔|id\b)/i,TTL=/^(?:tts?\b|tickets?\b)/i,
+CONT=/^(?:issue|problem|fault|reason|cause|rca|solution|action|resolution|resolved|remarks?|working\s*coord|coordinat|location|area|site|📍)/i,
+ANY=/🆔|\bid\b|ticket|\btt\b|issue|problem|reason|solution|fault|cable|joint|\bqc\b/i;
+lines.forEach(l=>{if(!l)return;const s=ST(l);
+if(/^internally\s*tt/i.test(s)){carry=l;return}
+const idStart=IDL.test(l.replace(/^[^\p{L}\p{N}⃣\u{1F194}]*/u,""))||IDL.test(s),ttStart=TTL.test(s);
+if(isKey(l)||(idStart&&(!cur||seen))||(ttStart&&(!cur||seen))){cur={lines:(carry?[carry]:[]).concat([l])};carry="";blocks.push(cur);seen=false;return}
+if(cur){cur.lines.push(l);if(CONT.test(s))seen=true}});
+const evs=[],COORD=/(?<![\d.])(?:2\d|3\d)\.\d+\s*[,\s]\s*(?:6\d|7\d)\.\d+|\d+\s*°\s*\d+/,
+LAB=/^(issue|problem|fault|reason|cause|rca|remarks?|solution|action(?:\s*taken)?|resolution|resolved|working\s*coordinat\w*|coordinat\w*|location|area|site|place|gps|📍)\s*[:\-–=]?\s*(.*)$/i,
+SKIP=/^(?:ring\b|down\s*time|up\s*time|ftth\W*$|fttx\W*$|\W*$)/i;
+const idSplit=v=>v.split(/[,;&+\n]|\s+and\s+|\s\/\s/i).map(x=>x.replace(/^[\s:#\-–.]+|[\s)\].,:;]+$/g,"").replace(/^\(/,"").trim()).filter(x=>x&&/[A-Za-z0-9]/.test(x));
+blocks.forEach(b=>{const L=b.lines;if(!L.some(l=>ANY.test(l)||isKey(l)))return;
+const f={pre:[],issue:[],sol:[],co:[],loc:[]},names=[],tts=[];let fld="pre";
+L.forEach((l0,ix)=>{let l=ST(l0);
+if(isKey(l0)){let r=l0.replace(/^[^\p{L}\p{N}⃣]*/u,"").replace(/^\d{1,2}\s*️?⃣\s*/,"").replace(/^event\s*#?\s*\d+\s*[:.\-–)]*\s*/i,"").replace(/^[^\p{L}\p{N}\u{1F194}]*/u,"").trim();
+ if(!r)return;l=ST(r);const m0=l.match(/^(?:🆔|id\b)\s*[:\-–#]?\s*(.*)$/iu);if(m0){names.push(...idSplit(m0[1]));return}
+ if(!LAB.test(l)&&!TTL.test(l)&&!/^internally/i.test(l)&&!COORD.test(l)&&!SKIP.test(l)&&ix===0&&l.length<60&&/[A-Za-z0-9]/.test(l)){names.push(...idSplit(l));return}}
+if(fld==="pre"||!seenLab(l)){const mi=l0.match(/^[^\p{L}\p{N}]*?(?:🆔|\bid\b)\s*[:\-–#]?\s*(.*)$/iu)||l.match(/^id\b\s*[:\-–#]?\s*(.*)$/i);if(mi&&mi[1]){names.push(...idSplit(mi[1]));return}
+ const mt=l.match(/^(?:tts?|tickets?)\s*(?:no\.?|number|num|#)?\s*[:#\-–]?\s*(.*)$/i);if(mt&&mt[1]){tts.push(...idSplit(mt[1]));return}}
+const m=l.match(LAB);if(m){const k=m[1].toLowerCase();fld=/^(issue|problem|fault|reason|cause|rca|remark)/.test(k)?"issue":/^(solution|action|resolution|resolved)/.test(k)?"sol":/^(location|area|site|place)/.test(k)?"loc":"co";
+ if(m[2]){if(fld==="co"&&!COORD.test(m[2]))f.loc.push(m[2]);else f[fld].push(m[2])}return}
+if(SKIP.test(l))return;
+if(fld==="co"){if(COORD.test(l))f.co.push(l);else if(!/^\d\s*[.)]\s*\d{3,}\s*joint/i.test(l))f.loc.push(l);return}
+if(COORD.test(l)&&fld!=="co"&&fld!=="pre"){f.co.push(l);return}
+f[fld].push(l)});
+function seenLab(l){return CONT.test(l)}
+let ids=names.length?names:tts;
+if(!ids.length){const nums=L.filter(l=>!COORD.test(l)).join(" ").match(/(?<![\w.])\d{6,}(?![\w.])/g)||[];ids=nums}
+ids=[...new Set(ids)];const pre=f.pre.join(" "),txt=[pre,f.issue.join(" "),f.sol.join(" "),L.join(" ")].join(" "),
+solT=f.sol.length?f.sol.join(". "):f.issue.concat(f.pre.filter(x=>!/^(?:🆔|id|tt)/i.test(ST(x)))).join(". ");
 const type=A_INT.test(txt)?"internal":A_CUT.test(txt)?"cut":"other",j=aJoints(solT);
-evs.push({type,tk:ids,nj:j.nj,oj:j.oj,issue:f.issue.join(" ").slice(0,300),sol:f.sol.join(" ").slice(0,300),co:f.co.map(x=>x.replace(/^.*?(?=\d)/,m=>/°|\./.test(m)?m:"")).join("; ").slice(0,200)||f.co.join("; ").slice(0,200)})});
+const loc=f.loc.join("; ");
+evs.push({type,tk:ids,nj:j.nj,oj:j.oj,issue:(f.issue.join(" ")+(loc?" (Location: "+loc+")":"")).trim().slice(0,300),sol:f.sol.join(" ").slice(0,300),co:f.co.map(x=>x.replace(/^[^\d]*(?=\d)/,m=>/°/.test(m)?m:"")).join("; ").slice(0,250)})});
 return{date:aDate(raw),evs}}
 function aSum(evs){const r={tt:0,nj:0,oj:0,oth:0,int:0,cut:0,ev:0};evs.forEach(e=>{const n=e.tk.length;r.nj+=+e.nj||0;r.oj+=+e.oj||0;
 if(e.type==="internal"){r.int+=n||1;r.tt+=n||1}else{r.ev++;r.tt+=n;if(e.type==="cut")r.cut++;else r.oth+=n}});return r}
@@ -963,7 +987,7 @@ function acInit(){const s=$("ac_t");s.innerHTML=ACT_TEAMS.map((n,i)=>`<option va
 let tm=null;$("ac_m").addEventListener("input",()=>{clearTimeout(tm);tm=setTimeout(acParse,350)});$("ac_chk").onclick=acParse;
 $("ac_clr").onclick=()=>{$("ac_m").value="";AC.evs=[];AC.shown=false;AC.msgDate="";$("ac_st").textContent="";acRender()};
 $("ac_d").onchange=$("ac_t").onchange=()=>{if(AC.shown)acRender()};
-$("ac_ev").addEventListener("input",e=>{const c=e.target.closest(".aev");if(!c)return;const ev=AC.evs[+c.dataset.i],f=e.target.dataset.f;if(f==="tk")ev.tk=[...new Set(e.target.value.match(/\d{4,}/g)||[])];else if(f==="nj"||f==="oj")ev[f]=Math.max(0,+e.target.value||0);else return;$("ac_tl").innerHTML=aTiles(aSum(AC.evs),1)});
+$("ac_ev").addEventListener("input",e=>{const c=e.target.closest(".aev");if(!c)return;const ev=AC.evs[+c.dataset.i],f=e.target.dataset.f;if(f==="tk")ev.tk=[...new Set(e.target.value.split(/[,;&+\n]/).map(x=>x.trim()).filter(Boolean))];else if(f==="nj"||f==="oj")ev[f]=Math.max(0,+e.target.value||0);else return;$("ac_tl").innerHTML=aTiles(aSum(AC.evs),1)});
 $("ac_ev").addEventListener("change",e=>{const c=e.target.closest(".aev");if(!c)return;if(e.target.dataset.f==="type"){AC.evs[+c.dataset.i].type=e.target.value;acRender()}});
 $("ac_ev").addEventListener("click",e=>{const b=e.target.closest("[data-rm]");if(b){AC.evs.splice(+b.dataset.rm,1);acRender()}});
 $("ac_add").onclick=()=>{AC.evs.push({type:"other",tk:[],nj:0,oj:0,issue:"",sol:"",co:""});AC.shown=true;acRender()};
